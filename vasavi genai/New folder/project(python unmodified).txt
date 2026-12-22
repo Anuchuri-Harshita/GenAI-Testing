@@ -1,0 +1,312 @@
+import os
+import tkinter as tk
+from tkinter import ttk
+from tkinter import messagebox
+import re
+from collections import defaultdict
+from datetime import datetime
+
+# Variable to store the last deleted expense
+last_deleted_expense = None
+
+def add_expense():
+    date = date_entry.get()
+    category = category_entry.get()
+    amount = amount_entry.get()
+
+    # Check if date is in correct format
+    if not re.match(r"\d{2}-\d{2}-\d{4}", date):
+        status_label.config(text="Invalid date format! Use DD-MM-YYYY.", fg="red")
+        return
+
+    # Check if amount is a valid number
+    try:
+        amount = float(amount)
+    except ValueError:
+        status_label.config(text="Invalid amount! Enter a number.", fg="red")
+        return
+
+    if date and category and amount:
+        with open("expenses.txt", "a") as file:
+            file.write(f"{date},{category},{amount:.2f}\n")
+        status_label.config(text="Expense added successfully!", fg="green")
+        date_entry.delete(0, tk.END)
+        category_entry.set("Select a Category")  # Reset the category dropdown
+        amount_entry.delete(0, tk.END)
+        date_entry.insert(0, today_date)  # Refill today's date after adding an expense
+        view_expenses()
+    else:
+        status_label.config(text="Please fill all the fields!", fg="red")
+
+def delete_expense():
+    global last_deleted_expense
+    selected_item = expenses_tree.selection()
+    if selected_item:
+        item_text = expenses_tree.item(selected_item, "values")
+        last_deleted_expense = item_text  # Store the last deleted expense
+        date, category, amount = item_text
+        with open("expenses.txt", "r") as file:
+            lines = file.readlines()
+        with open("expenses.txt", "w") as file:
+            for line in lines:
+                if line.strip() != f"{date},{category},{amount}":
+                    file.write(line)
+        status_label.config(text="Expense deleted successfully!", fg="green")
+        view_expenses()
+    else:
+        status_label.config(text="Please select an expense to delete!", fg="red")
+
+def restore_last_deleted():
+    global last_deleted_expense
+    if last_deleted_expense:
+        date, category, amount = last_deleted_expense
+        with open("expenses.txt", "a") as file:
+            file.write(f"{date},{category},{amount}\n")
+        status_label.config(text="Last deleted expense restored successfully!", fg="green")
+        last_deleted_expense = None  # Clear the variable after restoring
+        view_expenses()
+    else:
+        status_label.config(text="No expense to restore!", fg="red")
+
+def view_expenses():
+    global expenses_tree
+    total_expense = 0
+    today_expense = 0
+    today = today_date  # Use today's date to filter expenses
+
+    if os.path.exists("expenses.txt"):
+        expenses_tree.delete(*expenses_tree.get_children())
+        expenses = []
+
+        with open("expenses.txt", "r") as file:
+            for line in file:
+                date, category, amount = line.strip().split(",")
+                amount = float(amount)
+                expenses.append((date, category, amount))
+                total_expense += amount
+
+                # Calculate today's expenses
+                if date == today:
+                    today_expense += amount
+
+        # Sort expenses by date
+        expenses.sort(key=lambda x: x[0])
+
+        for date, category, amount in expenses:
+            expenses_tree.insert("", tk.END, values=(date, category, f"{amount:.2f}"))
+
+        total_label.config(text=f"Total Expense: {total_expense:.2f}")
+        today_total_label.config(text=f"Today's Total Expense: {today_expense:.2f}")
+    else:
+        total_label.config(text="No expenses recorded.")
+        today_total_label.config(text="Today's Total Expense: 0.00")
+        expenses_tree.delete(*expenses_tree.get_children())
+
+def view_monthly_expenses():
+    if os.path.exists("expenses.txt"):
+        monthly_expenses = defaultdict(float)
+
+        with open("expenses.txt", "r") as file:
+            for line in file:
+                date, category, amount = line.strip().split(",")
+                month = date[3:10]  # Extracting the MM-YYYY part of the date
+                monthly_expenses[month] += float(amount)
+
+        # Sort the monthly expenses by date
+        sorted_monthly_expenses = sorted(monthly_expenses.items(), key=lambda x: (int(x[0][3:]), int(x[0][:2])))
+
+        # Create a new window to display monthly expenses and the bar graph
+        monthly_window = tk.Toplevel(root)
+        monthly_window.title("Monthly Expenses")
+        monthly_window.configure(bg="#E0F7FA")
+
+        # Labels for table columns
+        tk.Label(monthly_window, text="Month", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=0, column=0, padx=5, pady=5)
+        tk.Label(monthly_window, text="Total Expense", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=0, column=1, padx=5, pady=5)
+
+        for i, (month, total) in enumerate(sorted_monthly_expenses, start=1):
+            tk.Label(monthly_window, text=month, bg="#E0F7FA").grid(row=i, column=0, padx=5, pady=5)
+            tk.Label(monthly_window, text=f"{total:.2f}", bg="#E0F7FA").grid(row=i, column=1, padx=5, pady=5)
+
+        # Create a Canvas for the bar graph
+        canvas_width = 500
+        canvas_height = 300
+        bar_width = 40
+        bar_spacing = 20
+
+        bar_graph_canvas = tk.Canvas(monthly_window, width=canvas_width, height=canvas_height, bg="#F0F0F0")
+        bar_graph_canvas.grid(row=i + 1, column=0, columnspan=2, padx=5, pady=10)
+
+        # Calculate the maximum expense to scale the bars properly
+        max_expense = max(monthly_expenses.values()) if monthly_expenses else 1
+
+        # Draw the bars on the canvas
+        for j, (month, total) in enumerate(sorted_monthly_expenses):
+            bar_height = (total / max_expense) * (canvas_height - 50)  # Scale bar height based on max expense
+            x1 = j * (bar_width + bar_spacing) + 50
+            y1 = canvas_height - bar_height - 20
+            x2 = x1 + bar_width
+            y2 = canvas_height - 20
+
+            # Draw the bar
+            bar_graph_canvas.create_rectangle(x1, y1, x2, y2, fill="#4CAF50")
+
+            # Add labels for the month and expense value
+            bar_graph_canvas.create_text(x1 + bar_width / 2, canvas_height - 10, text=month, anchor="n")
+            bar_graph_canvas.create_text(x1 + bar_width / 2, y1 - 10, text=f"{total:.2f}", anchor="s")
+
+    else:
+        messagebox.showinfo("Info", "No expenses recorded.")
+
+def view_this_month_expenses():
+    """Displays expenses for the current month in a new window."""
+    current_month = datetime.now().strftime("%m-%Y")
+    monthly_expenses = defaultdict(float)
+    detailed_expenses = []
+
+    if os.path.exists("expenses.txt"):
+        with open("expenses.txt", "r") as file:
+            for line in file:
+                date, category, amount = line.strip().split(",")
+                if date[3:10] == current_month:
+                    monthly_expenses[category] += float(amount)
+                    detailed_expenses.append((date, category, amount))
+
+        # Create a new window to display this month's expenses
+        month_expense_window = tk.Toplevel(root)
+        month_expense_window.title("This Month's Expenses")
+        month_expense_window.configure(bg="#E0F7FA")
+
+        # Display the detailed expenses table
+        tk.Label(month_expense_window, text="Date", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=0, column=0, padx=5, pady=5)
+        tk.Label(month_expense_window, text="Category", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=0, column=1, padx=5, pady=5)
+        tk.Label(month_expense_window, text="Amount", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=0, column=2, padx=5, pady=5)
+
+        for i, (date, category, amount) in enumerate(detailed_expenses, start=1):
+            tk.Label(month_expense_window, text=date, bg="#E0F7FA").grid(row=i, column=0, padx=5, pady=5)
+            tk.Label(month_expense_window, text=category, bg="#E0F7FA").grid(row=i, column=1, padx=5, pady=5)
+            tk.Label(month_expense_window, text=amount, bg="#E0F7FA").grid(row=i, column=2, padx=5, pady=5)
+
+        # Display the total amount spent in each category
+        row_offset = len(detailed_expenses) + 2
+        tk.Label(month_expense_window, text="Category", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=row_offset, column=0, padx=5, pady=5)
+        tk.Label(month_expense_window, text="Total Expense", font=("Arial", 12, "bold"), bg="#E0F7FA").grid(row=row_offset, column=1, padx=5, pady=5)
+
+        for j, (category, total) in enumerate(monthly_expenses.items(), start=row_offset + 1):
+            tk.Label(month_expense_window, text=category, bg="#E0F7FA").grid(row=j, column=0, padx=5, pady=5)
+            tk.Label(month_expense_window, text=f"{total:.2f}", bg="#E0F7FA").grid(row=j, column=1, padx=5, pady=5)
+
+        # Create a Canvas for the bar graph on the right side
+        canvas_width = 500
+        canvas_height = 300
+        bar_width = 40
+        bar_spacing = 20
+
+        bar_graph_canvas = tk.Canvas(month_expense_window, width=canvas_width, height=canvas_height, bg="#F0F0F0")
+        bar_graph_canvas.grid(row=0, column=3, rowspan=row_offset + len(monthly_expenses) + 3, padx=20, pady=10)
+
+        # Calculate the maximum expense to scale the bars properly
+        max_expense = max(monthly_expenses.values()) if monthly_expenses else 1
+
+        # Draw the bars on the canvas
+        for k, (category, total) in enumerate(monthly_expenses.items()):
+            bar_height = (total / max_expense) * (canvas_height - 50)  # Scale bar height based on max expense
+            x1 = k * (bar_width + bar_spacing) + 50
+            y1 = canvas_height - bar_height - 20
+            x2 = x1 + bar_width
+            y2 = canvas_height - 20
+
+            # Draw the bar
+            bar_graph_canvas.create_rectangle(x1, y1, x2, y2, fill="#4CAF50")
+
+            # Add labels for the category and expense value
+            bar_graph_canvas.create_text(x1 + bar_width / 2, canvas_height - 10, text=category, anchor="n")
+            bar_graph_canvas.create_text(x1 + bar_width / 2, y1 - 10, text=f"{total:.2f}", anchor="s")
+
+    else:
+        messagebox.showinfo("Info", "No expenses recorded for this month.")
+
+
+
+# Create the main application window
+root = tk.Tk()
+root.title("Expense Tracker")
+root.geometry("600x800")
+root.configure(bg="#E0F7FA")
+
+basic_needs = ["Food", "Transportation", "Rent", "Utilities", "Healthcare", "Entertainment", "Groceries", "Clothing", "Education", "Other"]
+
+# Create labels and entries for adding expenses
+date_label = tk.Label(root, text="Date (DD-MM-YYYY):", fg="black", bg="#E0F7FA")
+date_label.grid(row=0, column=0, padx=5, pady=5)
+date_entry = tk.Entry(root)
+date_entry.grid(row=0, column=1, padx=5, pady=5)
+
+# Automatically set the date entry to today's date
+today_date = datetime.now().strftime("%d-%m-%Y")
+date_entry.insert(0, today_date)
+
+category_label = tk.Label(root, text="Category:", fg="black", bg="#E0F7FA")
+category_label.grid(row=1, column=0, padx=5, pady=5)
+category_entry = ttk.Combobox(root, values=basic_needs)
+category_entry.grid(row=1, column=1, padx=5, pady=5)
+category_entry.set("Select a Category")
+
+amount_label = tk.Label(root, text="Amount:", fg="black", bg="#E0F7FA")
+amount_label.grid(row=2, column=0, padx=5, pady=5)
+amount_entry = tk.Entry(root)
+amount_entry.grid(row=2, column=1, padx=5, pady=5)
+
+add_button = tk.Button(root, text="Add Expense", command=add_expense, bg="#4CAF50", fg="white")
+add_button.grid(row=3, column=0, columnspan=2, padx=5, pady=10)
+
+# Create a treeview to display expenses
+columns = ("Date", "Category", "Amount")
+expenses_tree = ttk.Treeview(root, columns=columns, show="headings")
+expenses_tree.heading("Date", text="Date")
+expenses_tree.heading("Category", text="Category")
+expenses_tree.heading("Amount", text="Amount")
+expenses_tree.grid(row=4, column=0, columnspan=3, padx=5, pady=5)
+
+# Set the Treeview background color
+style = ttk.Style()
+style.configure("Treeview", background="#E0F7FA", fieldbackground="#E0F7FA", foreground="black")
+
+# Create labels to display total expenses and today's total expense
+total_label = tk.Label(root, text="", bg="#E0F7FA")
+total_label.grid(row=5, column=0, columnspan=2, padx=5, pady=5)
+
+today_total_label = tk.Label(root, text="", bg="#E0F7FA")
+today_total_label.grid(row=6, column=0, columnspan=2, padx=5, pady=5)
+
+# Create a label to show the status of expense addition and deletion
+status_label = tk.Label(root, text="", fg="green", bg="#E0F7FA")
+status_label.grid(row=7, column=0, columnspan=2, padx=5, pady=5)
+
+# Create buttons to view, delete, and restore expenses
+view_button = tk.Button(root, text="View Expenses", command=view_expenses, activebackground="#2196F3", activeforeground="white")
+view_button.grid(row=8, column=0, padx=5, pady=10)
+
+delete_button = tk.Button(root, text="Delete Expense", command=delete_expense, activebackground="#F44336", activeforeground="white")
+delete_button.grid(row=8, column=1, padx=5, pady=10)
+
+restore_button = tk.Button(root, text="Restore Last Deleted", command=restore_last_deleted, bg="#FF9800", fg="black")
+restore_button.grid(row=10, column=0,columnspan=2,  padx=5, pady=10)
+
+# Button to view monthly expenses
+monthly_button = tk.Button(root, text="View Monthly Expenses", command=view_monthly_expenses, bg="#FFC107", fg="black")
+monthly_button.grid(row=9, column=1,  padx=5, pady=10)
+
+# Button to view this  monthly expenses
+monthly_button = tk.Button(root, text="View this month's expenses", command=view_this_month_expenses, bg="#FFC107", fg="black")
+monthly_button.grid(row=9, column=0,  padx=5, pady=10)
+
+# Button to exit the application
+exit_button = tk.Button(root, text="Exit", command=root.destroy, bg="#D32F2F", fg="white")
+exit_button.grid(row=11, column=0, columnspan=2, padx=5, pady=10)
+
+# Automatically view the expenses on application start
+view_expenses()
+
+root.mainloop()
+
